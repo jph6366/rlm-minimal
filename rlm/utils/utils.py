@@ -43,6 +43,7 @@ def add_execution_result_to_messages(messages: List[Dict[str, str]],
                                    code: str, 
                                    result: str,
                                    max_character_length: int = 100000,
+                                   language: str = "python",
                                    ) -> List[Dict[str, str]]:
     """
     Add code execution result to the conversation messages.
@@ -64,7 +65,7 @@ def add_execution_result_to_messages(messages: List[Dict[str, str]],
     # Add the code execution result
     execution_message = {
         "role": "user",
-        "content": f"Code executed:\n```python\n{code}\n```\n\nREPL output:\n{result}"
+        "content": f"Code executed:\n```{language}\n{code}\n```\n\nREPL output:\n{result}"
     }
     messages.append(execution_message)
     return messages
@@ -112,7 +113,13 @@ def format_execution_result(
     return "\n\n".join(result_parts) if result_parts else "No output"
 
 
-def execute_code(repl_env, code: str, repl_env_logger, logger) -> str:
+def execute_code(
+    repl_env,
+    code: str,
+    repl_env_logger,
+    logger,
+    tool_output_handler=None,
+) -> str:
     """
     Execute code in the REPL environment and return formatted result.
     
@@ -127,12 +134,23 @@ def execute_code(repl_env, code: str, repl_env_logger, logger) -> str:
         Formatted execution result
     """
     try:
-        result = repl_env.code_execution(code)
+        result = repl_env.evaluate(code)
         
         formatted_result = format_execution_result(
             result.stdout, result.stderr, result.locals
         )
-        repl_env_logger.log_execution(code, result.stdout, result.stderr, result.execution_time)
+        if tool_output_handler is not None:
+            formatted_result = tool_output_handler.process(
+                formatted_result,
+                getattr(result, "images", ()),
+            )
+        repl_env_logger.log_execution(
+            code,
+            result.stdout,
+            result.stderr,
+            result.execution_time,
+            language=getattr(repl_env, "language", "python"),
+        )
         repl_env_logger.display_last()
 
         # Print out tool execution to root
@@ -150,6 +168,7 @@ def process_code_execution(
     repl_env,
     repl_env_logger,
     logger,
+    tool_output_handler=None,
 ) -> List[Dict[str, str]]:
     """
     Process code execution from the model response. If recursive is disabled, we should
@@ -171,11 +190,18 @@ def process_code_execution(
     if code_blocks:
         # Execute each code block
         for code in code_blocks:
-            execution_result = execute_code(repl_env, code, repl_env_logger, logger)
+            execution_result = execute_code(
+                repl_env,
+                code,
+                repl_env_logger,
+                logger,
+                tool_output_handler=tool_output_handler,
+            )
             
             # Add execution result to conversation
             messages = add_execution_result_to_messages(
                 messages, code, execution_result, 
+                language=getattr(repl_env, "language", "python"),
             )
     
     return messages
@@ -196,10 +222,10 @@ def check_for_final_answer(response: str, repl_env, logger) -> Optional[str]:
             # Strip spaces, quotes, and newlines from variable name
             variable_name = content.strip().strip('"').strip("'").strip('\n').strip('\r')
             
-            # Check if variable exists in the REPL environment's locals
+            if hasattr(repl_env, "get_variable"):
+                return repl_env.get_variable(variable_name)
             if variable_name in repl_env.locals:
-                variable_value = repl_env.locals[variable_name]
-                return str(variable_value)
+                return str(repl_env.locals[variable_name])
             else:
                 error_msg = f"Variable '{variable_name}' not found in REPL environment"
                 logger.log_tool_execution("FINAL_VAR", error_msg)

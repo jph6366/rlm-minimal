@@ -14,6 +14,7 @@ class CodeExecution:
     stderr: str
     execution_number: int
     execution_time: Optional[float] = None
+    language: str = "python"
 
 class REPLEnvLogger:
     def __init__(self, max_output_length: int = 2000, enabled: bool = True):
@@ -36,7 +37,14 @@ class REPLEnvLogger:
         
         return f"{first_part}\n\n... [TRUNCATED {truncated_chars} characters] ...\n\n{last_part}"
     
-    def log_execution(self, code: str, stdout: str, stderr: str = "", execution_time: Optional[float] = None) -> None:
+    def log_execution(
+        self,
+        code: str,
+        stdout: str,
+        stderr: str = "",
+        execution_time: Optional[float] = None,
+        language: str = "python",
+    ) -> None:
         """Log a code execution with its output"""
         self.execution_count += 1
         execution = CodeExecution(
@@ -44,7 +52,8 @@ class REPLEnvLogger:
             stdout=stdout,
             stderr=stderr,
             execution_number=self.execution_count,
-            execution_time=execution_time
+            execution_time=execution_time,
+            language=language,
         )
         self.executions.append(execution)
     
@@ -74,7 +83,7 @@ class REPLEnvLogger:
         timing_panel = None
         display_code = self._truncate_output(execution.code)
         input_panel = Panel(
-            Syntax(display_code, "python", theme="monokai", line_numbers=True),
+            Syntax(display_code, execution.language, theme="monokai", line_numbers=True),
             title=f"[bold blue]In [{execution.execution_number}]:[/bold blue]",
             border_style="blue",
             box=box.ROUNDED

@@ -1,3 +1,5 @@
 openai
 dotenv
 rich
+matplotlib
+mcp>=1.0,<2.0
